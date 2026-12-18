@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: sapd-recruitment-system
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sapd-recruitment-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_USERS_JSON
+        sync: false
+databases:
+  - name: sapd-recruitment-db
+    plan: free
+    databaseName: sapd_recruitment
+    user: sapd_admin
