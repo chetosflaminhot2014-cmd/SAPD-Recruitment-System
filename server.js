@@ -6,6 +6,7 @@ const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
+const EXAM_SECTIONS = require("./exam");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -31,7 +32,9 @@ app.use(session({
   cookie: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 1000 * 60 * 60 * 8 }
 }));
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false }));
-app.use((req, res, next) => { res.locals.admin = req.session.admin || null; next(); });
+app.use((req,res,next)=>{res.locals.admin=req.session.admin||null;res.locals.canReview=!!req.session.admin&&["Director","Subdirector"].includes(req.session.admin.role);next();});
+const ROLE_PERMISSIONS={Director:["view","review","manage"],Subdirector:["view","review"],Supervisor:["view"]};
+function requirePermission(permission){return(req,res,next)=>{if(!req.session.admin)return res.redirect("/admin/login");if(!(ROLE_PERMISSIONS[req.session.admin.role]||[]).includes(permission))return res.status(403).render("error",{message:"Tu cargo administrativo no tiene permiso para realizar esta acción."});next();};}
 
 async function initDb() {
   await pool.query(`
@@ -53,9 +56,11 @@ async function initDb() {
       disciplinary_history TEXT NOT NULL DEFAULT '',
       strengths TEXT NOT NULL DEFAULT '',
       status VARCHAR(20) NOT NULL DEFAULT 'Pendiente',
-      admin_notes TEXT
+      admin_notes TEXT,
+      answers JSONB NOT NULL DEFAULT '{}'::jsonb
     )
   `);
+  await pool.query("ALTER TABLE applications ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '{}'::jsonb");
   const migrations = [
     ["radio_knowledge", "TEXT NOT NULL DEFAULT ''"],
     ["chain_of_command", "TEXT NOT NULL DEFAULT ''"],
@@ -75,39 +80,13 @@ function requireAdmin(req, res, next) {
   next();
 }
 app.get("/", (req, res) => res.render("home", { title: "SAPD Recruitment System" }));
-app.get("/solicitud", (req, res) => res.render("application", { error: null, values: {} }));
-app.post("/solicitud", rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, message: "Has alcanzado el límite temporal de solicitudes." }), async (req, res) => {
-  const v = {
-    ic_name: String(req.body.ic_name || "").trim(),
-    discord_user: String(req.body.discord_user || "").trim(),
-    age: Number(req.body.age),
-    level: Number(req.body.level),
-    timezone: String(req.body.timezone || "").trim(),
-    experience: String(req.body.experience || "").trim(),
-    motivation: String(req.body.motivation || "").trim(),
-    scenario: String(req.body.scenario || "").trim(),
-    radio_knowledge: String(req.body.radio_knowledge || "").trim(),
-    chain_of_command: String(req.body.chain_of_command || "").trim(),
-    roleplay_rules: String(req.body.roleplay_rules || "").trim(),
-    availability: String(req.body.availability || "").trim(),
-    disciplinary_history: String(req.body.disciplinary_history || "").trim(),
-    strengths: String(req.body.strengths || "").trim()
-  };
-  if (!v.ic_name || !v.discord_user || !v.timezone || !v.experience || !v.motivation || !v.scenario ||
-      !Number.isInteger(v.age) || v.age < 13 || v.age > 99 || !Number.isInteger(v.level) || v.level < 1 || v.level > 999 ||
-      Object.values(v).some(x => typeof x === "string" && x.length > 3000)) {
-    return res.status(400).render("application", { error: "Revisa los campos. Todos son obligatorios y deben tener un formato válido.", values: v });
-  }
-  try {
-    const result = await pool.query(
-      "INSERT INTO applications (ic_name,discord_user,age,level,timezone,experience,motivation,scenario,radio_knowledge,chain_of_command,roleplay_rules,availability,disciplinary_history,strengths) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id",
-      [v.ic_name,v.discord_user,v.age,v.level,v.timezone,v.experience,v.motivation,v.scenario,v.radio_knowledge,v.chain_of_command,v.roleplay_rules,v.availability,v.disciplinary_history,v.strengths]
-    );
-    res.render("submitted", { id: result.rows[0].id });
-  } catch (err) {
-    console.error(err);
-    res.status(500).render("error", { message: "No se pudo guardar la solicitud. Inténtalo más tarde." });
-  }
+app.get("/solicitud",(req,res)=>res.render("application",{error:null,values:{},answers:{},examSections:EXAM_SECTIONS}));
+app.post("/solicitud",rateLimit({windowMs:3600000,limit:3,message:"Has alcanzado el límite temporal de solicitudes."}),async(req,res)=>{
+const v={ic_name:String(req.body.ic_name||"").trim(),discord_user:String(req.body.discord_user||"").trim(),age:Number(req.body.age),level:Number(req.body.level),timezone:String(req.body.timezone||"").trim(),availability:String(req.body.availability||"").trim()};
+const answers={};let n=0;EXAM_SECTIONS.forEach((section,si)=>section[1].forEach((q,qi)=>{const i=EXAM_SECTIONS.slice(0,si).reduce((t,x)=>t+x[1].length,0)+qi+1;const k="q"+String(i).padStart(2,"0");answers[k]=String(req.body[k]||"").trim();if(answers[k].length>=2)n++;}));
+const invalid=!v.ic_name||!v.discord_user||!v.timezone||!v.availability||!Number.isInteger(v.age)||v.age<13||v.age>99||!Number.isInteger(v.level)||v.level<1||v.level>999||n!==34||Object.values(answers).some(x=>x.length>3000)||Object.values(v).some(x=>typeof x==="string"&&x.length>3000);
+if(invalid)return res.status(400).render("application",{error:"Completa los datos y las 34 respuestas. Cada respuesta debe tener entre 2 y 3,000 caracteres.",values:v,answers,examSections:EXAM_SECTIONS});
+try{const r=await pool.query("INSERT INTO applications (ic_name,discord_user,age,level,timezone,availability,answers) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id",[v.ic_name,v.discord_user,v.age,v.level,v.timezone,v.availability,JSON.stringify(answers)]);res.render("submitted",{id:r.rows[0].id});}catch(e){console.error(e);res.status(500).render("error",{message:"No se pudo guardar la solicitud. Inténtalo más tarde."});}
 });
 app.get("/admin/login", (req, res) => res.render("login", { error: null }));
 app.post("/admin/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 8 }), async (req, res) => {
@@ -124,16 +103,16 @@ app.post("/admin/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 8 }), asyn
   });
 });
 app.post("/admin/logout", requireAdmin, (req, res) => req.session.destroy(() => res.redirect("/")));
-app.get("/admin", requireAdmin, async (req, res) => {
+app.get("/admin", requirePermission("view"), async (req, res) => {
   const { rows } = await pool.query("SELECT id,created_at,ic_name,discord_user,age,level,status FROM applications ORDER BY created_at DESC LIMIT 200");
-  res.render("admin", { rows });
+  res.render("admin", { rows, policeRanks: ["Police Commander","Assistant Police Commander","Police Chief","Police Captain","Police Lieutenant","Police Sergeant","Police Supervisor","Police Detective III","Police Detective II","Police Detective I","Police Detective","Police Officer III+","Police Officer III","Police Officer II","Police Officer I","Cadete"] });
 });
-app.get("/admin/solicitud/:id", requireAdmin, async (req, res) => {
+app.get("/admin/solicitud/:id", requirePermission("view"), async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM applications WHERE id=$1", [req.params.id]);
   if (!rows[0]) return res.status(404).render("error", { message: "Solicitud no encontrada." });
   res.render("review", { item: rows[0], error: null });
 });
-app.post("/admin/solicitud/:id", requireAdmin, async (req, res) => {
+app.post("/admin/solicitud/:id", requirePermission("review"), async (req, res) => {
   const status = String(req.body.status || "");
   const notes = String(req.body.admin_notes || "").slice(0, 4000);
   if (!["Pendiente","En revisión","Aprobada","Rechazada"].includes(status)) return res.status(400).render("error", { message: "Estado no válido." });
