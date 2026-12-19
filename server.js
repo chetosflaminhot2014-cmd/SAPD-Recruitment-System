@@ -46,10 +46,25 @@ async function initDb() {
       experience TEXT NOT NULL,
       motivation TEXT NOT NULL,
       scenario TEXT NOT NULL,
+      radio_knowledge TEXT NOT NULL DEFAULT '',
+      chain_of_command TEXT NOT NULL DEFAULT '',
+      roleplay_rules TEXT NOT NULL DEFAULT '',
+      availability TEXT NOT NULL DEFAULT '',
+      disciplinary_history TEXT NOT NULL DEFAULT '',
+      strengths TEXT NOT NULL DEFAULT '',
       status VARCHAR(20) NOT NULL DEFAULT 'Pendiente',
       admin_notes TEXT
     )
   `);
+  const migrations = [
+    ["radio_knowledge", "TEXT NOT NULL DEFAULT ''"],
+    ["chain_of_command", "TEXT NOT NULL DEFAULT ''"],
+    ["roleplay_rules", "TEXT NOT NULL DEFAULT ''"],
+    ["availability", "TEXT NOT NULL DEFAULT ''"],
+    ["disciplinary_history", "TEXT NOT NULL DEFAULT ''"],
+    ["strengths", "TEXT NOT NULL DEFAULT ''"]
+  ];
+  for (const [column, definition] of migrations) await pool.query(`ALTER TABLE applications ADD COLUMN IF NOT EXISTS ${column} ${definition}`);
 }
 function adminAccounts() {
   try { return JSON.parse(process.env.ADMIN_USERS_JSON || "[]"); }
@@ -70,7 +85,13 @@ app.post("/solicitud", rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, message: 
     timezone: String(req.body.timezone || "").trim(),
     experience: String(req.body.experience || "").trim(),
     motivation: String(req.body.motivation || "").trim(),
-    scenario: String(req.body.scenario || "").trim()
+    scenario: String(req.body.scenario || "").trim(),
+    radio_knowledge: String(req.body.radio_knowledge || "").trim(),
+    chain_of_command: String(req.body.chain_of_command || "").trim(),
+    roleplay_rules: String(req.body.roleplay_rules || "").trim(),
+    availability: String(req.body.availability || "").trim(),
+    disciplinary_history: String(req.body.disciplinary_history || "").trim(),
+    strengths: String(req.body.strengths || "").trim()
   };
   if (!v.ic_name || !v.discord_user || !v.timezone || !v.experience || !v.motivation || !v.scenario ||
       !Number.isInteger(v.age) || v.age < 13 || v.age > 99 || !Number.isInteger(v.level) || v.level < 1 || v.level > 999 ||
@@ -79,8 +100,8 @@ app.post("/solicitud", rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, message: 
   }
   try {
     const result = await pool.query(
-      "INSERT INTO applications (ic_name,discord_user,age,level,timezone,experience,motivation,scenario) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
-      [v.ic_name,v.discord_user,v.age,v.level,v.timezone,v.experience,v.motivation,v.scenario]
+      "INSERT INTO applications (ic_name,discord_user,age,level,timezone,experience,motivation,scenario,radio_knowledge,chain_of_command,roleplay_rules,availability,disciplinary_history,strengths) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id",
+      [v.ic_name,v.discord_user,v.age,v.level,v.timezone,v.experience,v.motivation,v.scenario,v.radio_knowledge,v.chain_of_command,v.roleplay_rules,v.availability,v.disciplinary_history,v.strengths]
     );
     res.render("submitted", { id: result.rows[0].id });
   } catch (err) {
