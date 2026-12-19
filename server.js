@@ -110,7 +110,7 @@ app.get("/admin", requirePermission("view"), async (req, res) => {
 app.get("/admin/solicitud/:id", requirePermission("view"), async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM applications WHERE id=$1", [req.params.id]);
   if (!rows[0]) return res.status(404).render("error", { message: "Solicitud no encontrada." });
-  res.render("review", { item: rows[0], error: null });
+  res.render("review", { item: rows[0], error: null, examSections: EXAM_SECTIONS });
 });
 app.post("/admin/solicitud/:id", requirePermission("review"), async (req, res) => {
   const status = String(req.body.status || "");
