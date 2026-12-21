@@ -82,7 +82,24 @@ function requireAdmin(req, res, next) {
   if (!req.session.admin) return res.redirect("/admin/login");
   next();
 }
-app.get("/", (req, res) => res.render("home", { title: "SAPD Recruitment System" }));
+app.get("/", (req, res) => res.render("home", { title: "SAPD · Portal institucional" }));
+app.get("/conocenos", (req,res)=>res.render("about",{title:"Conócenos · SAPD"}));
+app.get("/estructura", (req,res)=>res.render("structure",{title:"Estructura organizacional · SAPD"}));
+app.get("/academia", (req,res)=>res.render("academy",{title:"Academia policial · SAPD"}));
+app.get("/comunicados", (req,res)=>res.render("announcements",{title:"Comunicados · SAPD"}));
+app.get("/estadisticas", async(req,res)=>{
+  const r=await pool.query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status='Aprobada')::int AS approved, COUNT(*) FILTER (WHERE status='En revisión')::int AS reviewing, COUNT(*) FILTER (WHERE status='Pendiente')::int AS pending FROM applications");
+  res.render("stats",{title:"Estadísticas · SAPD",stats:r.rows[0]});
+});
+app.get("/seguimiento",(req,res)=>res.render("tracking",{title:"Seguimiento de solicitud · SAPD",result:null,error:null}));
+app.post("/seguimiento",rateLimit({windowMs:3600000,limit:8}),async(req,res)=>{
+  const raw=String(req.body.folio||"").trim().toUpperCase();
+  const discord=String(req.body.discord_user||"").trim().toLowerCase();
+  const id=raw.replace(/^SAPD-/,"");
+  if(!/^\\d+$/.test(id)||!discord) return res.status(400).render("tracking",{title:"Seguimiento de solicitud · SAPD",result:null,error:"Verifica el folio y el usuario de Discord."});
+  const found=await pool.query("SELECT id,created_at,status FROM applications WHERE id=$1 AND LOWER(discord_user)= $2",[id,discord]);
+  res.render("tracking",{title:"Seguimiento de solicitud · SAPD",result:found.rows[0]||null,error:found.rows[0]?null:"No encontramos una solicitud con esos datos. Verifica la información."});
+});
 app.get("/solicitud",(req,res)=>res.render("application",{error:null,values:{},answers:{},examSections:EXAM_SECTIONS}));
 app.post("/solicitud",rateLimit({windowMs:3600000,limit:3,message:"Has alcanzado el límite temporal de solicitudes."}),async(req,res)=>{
 const v={ic_name:String(req.body.ic_name||"").trim(),discord_user:String(req.body.discord_user||"").trim(),age:Number(req.body.age),level:Number(req.body.level),timezone:String(req.body.timezone||"").trim(),availability:String(req.body.availability||"").trim()};
