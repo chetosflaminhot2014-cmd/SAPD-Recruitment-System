@@ -112,11 +112,14 @@ app.get("/admin", requirePermission("view"), async (req, res) => {
   const search = String(req.query.q || "").trim().slice(0, 80);
   const params = [];
   const where = [];
-  if (status) { params.push(status); where.push("status=$" + params.length); }
-  if (search) { params.push("%" + search.replace(/[\\\\%_]/g, "\\\\app.get("/admin", requirePermission("view"), async (req, res) => {
-  const { rows } = await pool.query("SELECT id,created_at,ic_name,discord_user,age,level,status FROM applications ORDER BY created_at DESC LIMIT 200");
-  res.render("admin", { rows, policeRanks: ["Police Commander","Assistant Police Commander","Police Chief","Police Captain","Police Lieutenant","Police Sergeant","Police Supervisor","Police Detective III","Police Detective II","Police Detective I","Police Detective","Police Officer III+","Police Officer III","Police Officer II","Police Officer I","Cadete"] });
-});") + "%"); where.push("(ic_name ILIKE $" + params.length + " ESCAPE '\\\\' OR discord_user ILIKE $" + params.length + " ESCAPE '\\\\' OR CAST(id AS TEXT) ILIKE $" + params.length + ")"); }
+  if (status) {
+    params.push(status);
+    where.push("status=$" + params.length);
+  }
+  if (search) {
+    params.push("%" + search + "%");
+    where.push("(ic_name ILIKE $" + params.length + " OR discord_user ILIKE $" + params.length + " OR CAST(id AS TEXT) ILIKE $" + params.length + ")");
+  }
   const clause = where.length ? " WHERE " + where.join(" AND ") : "";
   const { rows } = await pool.query("SELECT id,created_at,ic_name,discord_user,age,level,status FROM applications" + clause + " ORDER BY created_at DESC LIMIT 200", params);
   const counts = await pool.query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status='Pendiente')::int AS pending, COUNT(*) FILTER (WHERE status='En revisión')::int AS reviewing, COUNT(*) FILTER (WHERE status='Aprobada')::int AS approved, COUNT(*) FILTER (WHERE status='Rechazada')::int AS rejected FROM applications");
