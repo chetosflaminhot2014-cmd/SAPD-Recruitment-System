@@ -96,7 +96,7 @@ app.post("/seguimiento",rateLimit({windowMs:3600000,limit:8}),async(req,res)=>{
   const raw=String(req.body.folio||"").trim().toUpperCase();
   const discord=String(req.body.discord_user||"").trim().toLowerCase();
   const id=raw.replace(/^SAPD-/,"");
-  if(!/^\\d+$/.test(id)||!discord) return res.status(400).render("tracking",{title:"Seguimiento de solicitud · SAPD",result:null,error:"Verifica el folio y el usuario de Discord."});
+  if(!/^\d+$/.test(id)||!discord) return res.status(400).render("tracking",{title:"Seguimiento de solicitud · SAPD",result:null,error:"Verifica el folio y el usuario de Discord."});
   const found=await pool.query("SELECT id,created_at,status FROM applications WHERE id=$1 AND LOWER(discord_user)= $2",[id,discord]);
   res.render("tracking",{title:"Seguimiento de solicitud · SAPD",result:found.rows[0]||null,error:found.rows[0]?null:"No encontramos una solicitud con esos datos. Verifica la información."});
 });
