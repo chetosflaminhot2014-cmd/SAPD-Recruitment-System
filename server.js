@@ -61,6 +61,8 @@ async function initDb() {
     )
   `);
   await pool.query("ALTER TABLE applications ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '{}'::jsonb");
+  await pool.query("CREATE TABLE IF NOT EXISTS application_audit_logs (id BIGSERIAL PRIMARY KEY, application_id BIGINT NOT NULL REFERENCES applications(id) ON DELETE CASCADE, actor_username VARCHAR(80) NOT NULL, actor_role VARCHAR(40) NOT NULL, action VARCHAR(40) NOT NULL, previous_status VARCHAR(20), new_status VARCHAR(20), notes TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_application_audit_logs_application_id ON application_audit_logs(application_id, created_at DESC)");
   const migrations = [
     ["experience", "TEXT NOT NULL DEFAULT ''"],
     ["motivation", "TEXT NOT NULL DEFAULT ''"],
@@ -140,18 +142,33 @@ app.get("/admin", requirePermission("view"), async (req, res) => {
   const clause = where.length ? " WHERE " + where.join(" AND ") : "";
   const { rows } = await pool.query("SELECT id,created_at,ic_name,discord_user,age,level,status FROM applications" + clause + " ORDER BY created_at DESC LIMIT 200", params);
   const counts = await pool.query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status='Pendiente')::int AS pending, COUNT(*) FILTER (WHERE status='En revisión')::int AS reviewing, COUNT(*) FILTER (WHERE status='Aprobada')::int AS approved, COUNT(*) FILTER (WHERE status='Rechazada')::int AS rejected FROM applications");
-  res.render("admin", { rows, counts: counts.rows[0], status, search, policeRanks: ["Police Commander","Assistant Police Commander","Police Chief","Police Captain","Police Lieutenant","Police Sergeant","Police Supervisor","Police Detective III","Police Detective II","Police Detective I","Police Detective","Police Officer III+","Police Officer III","Police Officer II","Police Officer I","Cadete"] });
+  const audit = await pool.query("SELECT application_id,actor_username,actor_role,action,previous_status,new_status,created_at FROM application_audit_logs ORDER BY created_at DESC LIMIT 50");
+  res.render("admin", { rows, counts: counts.rows[0], audit: audit.rows, status, search, policeRanks: ["Police Commander","Assistant Police Commander","Police Chief","Police Captain","Police Lieutenant","Police Sergeant","Police Supervisor","Police Detective III","Police Detective II","Police Detective I","Police Detective","Police Officer III+","Police Officer III","Police Officer II","Police Officer I","Cadete"] });
 });
 app.get("/admin/solicitud/:id", requirePermission("view"), async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM applications WHERE id=$1", [req.params.id]);
   if (!rows[0]) return res.status(404).render("error", { message: "Solicitud no encontrada." });
-  res.render("review", { item: rows[0], error: null, examSections: EXAM_SECTIONS });
+  const audit = await pool.query("SELECT actor_username,actor_role,action,previous_status,new_status,notes,created_at FROM application_audit_logs WHERE application_id=$1 ORDER BY created_at DESC LIMIT 100", [req.params.id]);
+  res.render("review", { item: rows[0], audit: audit.rows, error: null, examSections: EXAM_SECTIONS });
 });
 app.post("/admin/solicitud/:id", requirePermission("review"), async (req, res) => {
   const status = String(req.body.status || "");
   const notes = String(req.body.admin_notes || "").slice(0, 4000);
   if (!["Pendiente","En revisión","Aprobada","Rechazada"].includes(status)) return res.status(400).render("error", { message: "Estado no válido." });
-  await pool.query("UPDATE applications SET status=$1, admin_notes=$2 WHERE id=$3", [status,notes,req.params.id]);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const current = await client.query("SELECT status FROM applications WHERE id=$1 FOR UPDATE", [req.params.id]);
+    if (!current.rows[0]) { await client.query("ROLLBACK"); return res.status(404).render("error", { message: "Solicitud no encontrada." }); }
+    const previousStatus = current.rows[0].status;
+    await client.query("UPDATE applications SET status=$1, admin_notes=$2 WHERE id=$3", [status,notes,req.params.id]);
+    const action = status === "Aprobada" ? "Aprobación" : status === "Rechazada" ? "Rechazo" : status !== previousStatus ? "Cambio de estado" : "Actualización de notas";
+    await client.query("INSERT INTO application_audit_logs (application_id,actor_username,actor_role,action,previous_status,new_status,notes) VALUES ($1,$2,$3,$4,$5,$6,$7)", [req.params.id,req.session.admin.username,req.session.admin.role,action,previousStatus,status,notes || null]);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK"); console.error("Error registrando resolución SAPD:",err);
+    return res.status(500).render("error", { message: "No se pudo guardar la resolución. Inténtalo de nuevo." });
+  } finally { client.release(); }
   res.redirect("/admin/solicitud/" + encodeURIComponent(req.params.id));
 });
 app.use((req, res) => res.status(404).render("error", { message: "Página no encontrada." }));
