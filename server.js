@@ -62,6 +62,9 @@ async function initDb() {
   `);
   await pool.query("ALTER TABLE applications ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '{}'::jsonb");
   const migrations = [
+    ["experience", "TEXT NOT NULL DEFAULT ''"],
+    ["motivation", "TEXT NOT NULL DEFAULT ''"],
+    ["scenario", "TEXT NOT NULL DEFAULT ''"],
     ["radio_knowledge", "TEXT NOT NULL DEFAULT ''"],
     ["chain_of_command", "TEXT NOT NULL DEFAULT ''"],
     ["roleplay_rules", "TEXT NOT NULL DEFAULT ''"],
@@ -86,7 +89,7 @@ const v={ic_name:String(req.body.ic_name||"").trim(),discord_user:String(req.bod
 const answers={};let n=0;EXAM_SECTIONS.forEach((section,si)=>section[1].forEach((q,qi)=>{const i=EXAM_SECTIONS.slice(0,si).reduce((t,x)=>t+x[1].length,0)+qi+1;const k="q"+String(i).padStart(2,"0");answers[k]=String(req.body[k]||"").trim();if(answers[k].length>=2)n++;}));
 const invalid=!v.ic_name||!v.discord_user||!v.timezone||!v.availability||!Number.isInteger(v.age)||v.age<13||v.age>99||!Number.isInteger(v.level)||v.level<1||v.level>999||n!==34||Object.values(answers).some(x=>x.length>3000)||Object.values(v).some(x=>typeof x==="string"&&x.length>3000);
 if(invalid)return res.status(400).render("application",{error:"Completa los datos y las 34 respuestas. Cada respuesta debe tener entre 2 y 3,000 caracteres.",values:v,answers,examSections:EXAM_SECTIONS});
-try{const r=await pool.query("INSERT INTO applications (ic_name,discord_user,age,level,timezone,availability,answers) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id",[v.ic_name,v.discord_user,v.age,v.level,v.timezone,v.availability,JSON.stringify(answers)]);res.render("submitted",{id:r.rows[0].id});}catch(e){console.error(e);res.status(500).render("error",{message:"No se pudo guardar la solicitud. Inténtalo más tarde."});}
+try{const r=await pool.query("INSERT INTO applications (ic_name,discord_user,age,level,timezone,availability,experience,motivation,scenario,answers) VALUES ($1,$2,$3,$4,$5,$6,'','','',$7::jsonb) RETURNING id",[v.ic_name,v.discord_user,v.age,v.level,v.timezone,v.availability,JSON.stringify(answers)]);res.render("submitted",{id:r.rows[0].id});}catch(e){console.error(e);res.status(500).render("error",{message:"No se pudo guardar la solicitud. Inténtalo más tarde."});}
 });
 app.get("/admin/login", (req, res) => res.render("login", { error: null }));
 app.post("/admin/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 8 }), async (req, res) => {
