@@ -102,6 +102,12 @@ app.post("/seguimiento",rateLimit({windowMs:3600000,limit:8}),async(req,res)=>{
   const found=await pool.query("SELECT id,created_at,status FROM applications WHERE id=$1 AND LOWER(discord_user)= $2",[id,discord]);
   res.render("tracking",{title:"Seguimiento de solicitud · SAPD",result:found.rows[0]||null,error:found.rows[0]?null:"No encontramos una solicitud con esos datos. Verifica la información."});
 });
+// Estado del reclutamiento: cambiar a "true" en RECRUITMENT_OPEN para reabrir.
+const recruitmentOpen = process.env.RECRUITMENT_OPEN === "true";
+app.use("/solicitud", (req, res, next) => {
+  if (recruitmentOpen) return next();
+  return res.status(req.method === "GET" ? 200 : 403).render("recruitment-closed");
+});
 app.get("/solicitud",(req,res)=>res.render("application",{error:null,values:{},answers:{},examSections:EXAM_SECTIONS}));
 app.post("/solicitud",rateLimit({windowMs:3600000,limit:3,message:"Has alcanzado el límite temporal de solicitudes."}),async(req,res)=>{
 const v={ic_name:String(req.body.ic_name||"").trim(),discord_user:String(req.body.discord_user||"").trim(),age:Number(req.body.age),level:Number(req.body.level),timezone:String(req.body.timezone||"").trim(),availability:String(req.body.availability||"").trim()};
